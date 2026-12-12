@@ -163,3 +163,25 @@ class PrivacidadEnlacesTests(unittest.TestCase):
                  "http://127.1/y y https://github.com/a/b")
         self.assertEqual(extract_external_links(texto),
                          ["https://github.com/a/b"])
+
+
+class CompatibilidadV26Tests(unittest.TestCase):
+    """La salida [link] de muse-xkit v2.6 no debe duplicar ni filtrar."""
+
+    def test_lineas_link_v26_deduplicadas_y_saneadas(self):
+        salida = (
+            "<untrusted_post>\n"
+            "repo https://github.com/a/b y admin http://127.0.0.1:8080/x "
+            "y https://usuario:clave-ejemplo@github.com/a/c?token=secreto-ejemplo&x=1\n"
+            "</untrusted_post>\n"
+            "    [link] https://github.com/a/b\n"
+            "    [link] http://127.0.0.1:8080/x\n"
+            "    [link] https://usuario:clave-ejemplo@github.com/a/c?token=secreto-ejemplo&x=1\n"
+            "[xkit] channel=fxembed-v2-status elapsed=0.9s\n"
+        )
+        links = extract_external_links(salida)
+        self.assertEqual(
+            links,
+            ["https://github.com/a/b", "https://github.com/a/c?x=1"])
+        self.assertNotIn("clave-ejemplo", " ".join(links))
+        self.assertNotIn("secreto-ejemplo", " ".join(links))
