@@ -23,7 +23,8 @@ publicación.
 | Sin credenciales ni red interna | Namespace de red propio, HOME sintético, entorno limpio, proxy de lista blanca a `api.fxtwitter.com:443` |
 | Piernas riesgosas apagadas | Tor, Nitter, Startpage, DDG, SearXNG, Exa, Tavily, You, RSSHub y sindicación quedan fuera por entorno y por subcomando |
 | Cantidades acotadas | `--count` 1–20 y `--pages` 1–3, validados en la envoltura |
-| Enlaces externos listos | Los enlaces de la publicación se extraen y listan aparte como dato no confiable |
+| Enlaces externos listos | Los enlaces públicos de la publicación se extraen y listan aparte como dato no confiable; los de red interna (loopback, LAN, link-local, `.local`) no se listan |
+| Salida saneada | Controles y separadores Unicode (U+0085/U+2028/U+2029) se retiran antes de imprimir, para que el texto no confiable no forje líneas del companion; el registro rechaza enlaces simbólicos y nace con modo 0600 |
 | Registro de lecturas | Cada lectura queda en `registro/lecturas.jsonl` (fecha, autor, canal, enlaces, veredicto, fricción, repetida); el JSONL no se versiona |
 | Hermes de respaldo | Si FxEmbed no lee o limita, la envoltura avisa en claro, registra el fallo y se pasa a Hermes/Raquel declarando no leído, sin inventar |
 | Método GemBridge para PR | Uso real → fricción reproducida → parche mínimo con prueba → verificador distinto → pull request, sin insistir |
