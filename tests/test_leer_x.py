@@ -132,3 +132,34 @@ class SeguridadSalidaTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PrivacidadEnlacesTests(unittest.TestCase):
+    """Fricciones reproducidas 2026-12-12 sin red, con datos de ejemplo."""
+
+    def test_url_canonica_sin_tracking(self):
+        from leer_x import canonical_url
+        self.assertEqual(
+            canonical_url(URL + "?s=20&t=abc123#fragmento"),
+            URL)
+        self.assertEqual(
+            canonical_url(
+                "https://www.twitter.com/hodu382759/status/"
+                "2131439061223256530?ref_src=twsrc%5Etfw"),
+            URL)
+        with self.assertRaises(ValueError):
+            canonical_url("https://example.com/status/12345")
+
+    def test_enlace_externo_sin_credenciales_ni_token(self):
+        texto = ("ver https://usuario:clave-ejemplo@github.com/a/b"
+                 "?token=secreto-ejemplo&x=1#access_token=otro fin")
+        links = extract_external_links(texto)
+        self.assertEqual(links, ["https://github.com/a/b?x=1"])
+        self.assertNotIn("clave-ejemplo", links[0])
+        self.assertNotIn("secreto-ejemplo", links[0])
+
+    def test_ip_interna_codificada_no_se_lista(self):
+        texto = ("ver http://0x7f.0.0.1/admin http://0177.0.0.1/x "
+                 "http://127.1/y y https://github.com/a/b")
+        self.assertEqual(extract_external_links(texto),
+                         ["https://github.com/a/b"])
