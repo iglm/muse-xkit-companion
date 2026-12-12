@@ -75,7 +75,10 @@ def extract_external_links(text, cap=20):
     links, seen = [], set()
     for raw in _LINK_RE.findall(text or ""):
         link = raw.rstrip(".,;:!?")
-        host = (urlparse(link).hostname or "").lower()
+        try:
+            host = (urlparse(link).hostname or "").lower()
+        except ValueError:
+            continue  # literal mal formado (p. ej. IPv6 truncado) en el texto
         if not host or host in _X_HOSTS or link in seen:
             continue
         seen.add(link)
@@ -88,10 +91,11 @@ def extract_external_links(text, cap=20):
 def parse_output(text):
     """Autor, canal y enlaces externos de la salida de xkit."""
     m = _AUTHOR_RE.search(text or "")
-    c = _CHANNEL_RE.search(text or "")
+    canales = _CHANNEL_RE.findall(text or "")
+    c = canales[-1] if canales else None  # el ultimo: el texto no confiable va antes
     return {
         "autor": m.group(1) if m else None,
-        "canal": c.group(1) if c else None,
+        "canal": c,
         "enlaces_externos": extract_external_links(text),
     }
 
