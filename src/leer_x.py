@@ -18,20 +18,25 @@ Mejoras de uso diario (orden de Lucas Mateo Tabares Franco, 2026-12-12):
   mismo y alimentar el metodo de pull requests. Sin secretos.
 - Aviso de fallo: si FxEmbed no lee o limita, se avisa en claro y se
   declara el respaldo Hermes/Raquel, sin inventar contenido.
+- Privacidad de enlaces: la URL se canoniza sin parametros de rastreo
+  y los enlaces externos se listan/registran sin credenciales ni
+  parametros sensibles; las IP internas con codificacion numerica
+  (0x7f.0.0.1, 0177.0.0.1) tampoco se listan como publicas.
 """
 import argparse
 import ipaddress
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 URL_RE = re.compile(
-    r"^https://(?:www\.)?(?:x\.com|twitter\.com)/[A-Za-z0-9_]{1,15}/status/(\d{5,25})(?:[/?#].*)?$"
+    r"^https://(?:www\.)?(?:x\.com|twitter\.com)/([A-Za-z0-9_]{1,15})/status/(\d{5,25})(?:[/?#].*)?$"
 )
 ALLOWED = ("read", "comments", "hilo")
 _LINK_RE = re.compile(r"https?://[^\s<>\"'\)\]]+")
@@ -65,9 +70,43 @@ def _host_publico(host):
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
-        return True
+        # Codificaciones numericas de IP (0x7f.0.0.1, 0177.0.0.1, 127.1)
+        # no las parsea ipaddress pero inet_aton si: sin esto un enlace
+        # a loopback con esa pinta se listaba como publico.
+        if re.fullmatch(r"(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+))*", host):
+            try:
+                ip = ipaddress.ip_address(socket.inet_aton(host))
+            except OSError:
+                return False
+        else:
+            return True
     return not (ip.is_private or ip.is_loopback or ip.is_link_local
                 or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
+
+
+_PARAM_SENSIBLE = re.compile(
+    r"token|secret|password|passwd|api[_-]?key|auth|signature|credential",
+    re.IGNORECASE)
+
+
+def _limpiar_enlace(link):
+    """Enlace listo para listar/registrar, sin credenciales ni tokens.
+
+    El texto de la publicacion es dato no confiable: un enlace con
+    usuario:clave@ o ?token=... quedaria impreso y guardado en el
+    registro JSONL tal cual. Se quita el userinfo, los parametros
+    sensibles y el fragmento con pinta de credencial; el resto del
+    enlace (ruta y parametros inocuos) se conserva.
+    """
+    p = urlparse(link)
+    netloc = p.hostname or ""
+    if p.port:
+        netloc = f"{netloc}:{p.port}"
+    query = urlencode([(k, v) for k, v in parse_qsl(p.query)
+                       if not _PARAM_SENSIBLE.search(k)])
+    fragment = "" if ("=" in p.fragment
+                      or _PARAM_SENSIBLE.search(p.fragment)) else p.fragment
+    return urlunparse((p.scheme, netloc, p.path, "", query, fragment))
 
 
 def validate(command, url, count, pages):
@@ -83,7 +122,19 @@ def validate(command, url, count, pages):
         raise ValueError("--count debe estar entre 1 y 20")
     if not 1 <= pages <= 3:
         raise ValueError("--pages debe estar entre 1 y 3")
-    return m.group(1)
+    return m.group(2)
+
+
+def canonical_url(url):
+    """URL canonica sin tracking: https://x.com/<autor>/status/<id>.
+
+    Los enlaces que comparte Lucas traen ?s=20&t=... de rastreo; eso
+    no tiene por que viajar al plan ni quedar en el registro.
+    """
+    m = URL_RE.match((url or "").strip())
+    if not m:
+        raise ValueError(f"URL de X no valida: {url!r}")
+    return f"https://x.com/{m.group(1)}/status/{m.group(2)}"
 
 
 def plan_for(command, url, count, pages):
@@ -109,7 +160,10 @@ def extract_external_links(text, cap=20):
             host = (urlparse(link).hostname or "").lower()
         except ValueError:
             continue  # literal mal formado (p. ej. IPv6 truncado) en el texto
-        if not host or host in _X_HOSTS or not _host_publico(host) or link in seen:
+        if not host or host in _X_HOSTS or not _host_publico(host):
+            continue
+        link = _limpiar_enlace(link)
+        if link in seen:
             continue
         seen.add(link)
         links.append(link)
@@ -179,10 +233,11 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         status_id = validate(args.command, args.url, args.count, args.pages)
+        url = canonical_url(args.url)
     except ValueError as e:
         print(f"RECHAZADO: {e}", file=sys.stderr)
         return 2
-    plan = plan_for(args.command, args.url, args.count, args.pages)
+    plan = plan_for(args.command, url, args.count, args.pages)
     if args.check:
         print(f"OK status_id={status_id} plan={' '.join(plan)}")
         return 0
@@ -203,7 +258,7 @@ def main(argv=None):
         entry = {
             "fecha_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "comando": args.command,
-            "url": args.url,
+            "url": url,
             "status_id": status_id,
             "autor": info["autor"],
             "canal": info["canal"],
