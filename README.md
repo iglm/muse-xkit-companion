@@ -19,11 +19,13 @@ publicación.
 
 | Regla | Cómo se cumple |
 |---|---|
-| Solo `read` y `comments` | La envoltura rechaza cualquier otro subcomando antes de ejecutar |
+| Solo `read`, `comments` e `hilo` | La envoltura rechaza cualquier otro subcomando antes de ejecutar; `hilo` trae ancestros y respuestas acotados (20/3) |
 | Sin credenciales ni red interna | Namespace de red propio, HOME sintético, entorno limpio, proxy de lista blanca a `api.fxtwitter.com:443` |
 | Piernas riesgosas apagadas | Tor, Nitter, Startpage, DDG, SearXNG, Exa, Tavily, You, RSSHub y sindicación quedan fuera por entorno y por subcomando |
 | Cantidades acotadas | `--count` 1–20 y `--pages` 1–3, validados en la envoltura |
-| Hermes de respaldo | Si xkit no lee, se pasa a Hermes/Raquel y se declara no leído, sin inventar |
+| Enlaces externos listos | Los enlaces de la publicación se extraen y listan aparte como dato no confiable |
+| Registro de lecturas | Cada lectura queda en `registro/lecturas.jsonl` (fecha, autor, canal, enlaces, veredicto, fricción, repetida); el JSONL no se versiona |
+| Hermes de respaldo | Si FxEmbed no lee o limita, la envoltura avisa en claro, registra el fallo y se pasa a Hermes/Raquel declarando no leído, sin inventar |
 | Método GemBridge para PR | Uso real → fricción reproducida → parche mínimo con prueba → verificador distinto → pull request, sin insistir |
 | Sin secretos en archivos | Jamás claves, tokens ni cookies en este repo ni en registros |
 
@@ -73,6 +75,8 @@ python3 src/leer_x.py --check read https://x.com/usuario/status/123456789
 # Leer de verdad (requiere la copia de xkit del fork y el aislamiento):
 XKIT_PATH=/ruta/a/xkit.py python3 src/leer_x.py read https://x.com/usuario/status/123456789
 XKIT_PATH=/ruta/a/xkit.py python3 src/leer_x.py comments https://x.com/usuario/status/123456789 --count 5 --pages 1
+# Hilo completo (ancestros + respuestas) en una sola lectura acotada:
+XKIT_PATH=/ruta/a/xkit.py python3 src/leer_x.py hilo https://x.com/usuario/status/123456789
 ```
 
 ## Límites honestos
