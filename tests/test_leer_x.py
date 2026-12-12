@@ -41,3 +41,57 @@ class ValidateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- Mejoras 2026-12-12: hilo, enlaces, registro y aviso de fallo ---
+import json  # noqa: E402
+import tempfile  # noqa: E402
+
+from leer_x import extract_external_links, parse_output, plan_for, registrar  # noqa: E402
+
+SALIDA = """@hodu382759 (2131439061223256530)  [likes=80]
+    <untrusted_post>
+    Proyecto: http://github.com/ssesweb/local-mcp y espejo
+    https://github.com/ssesweb/local-mcp, ademas https://x.com/otro/status/123456789
+    y foto https://pbs.twimg.com/media/abc.jpg fin.
+    </untrusted_post>
+    https://x.com/hodu382759/status/2131439061223256530
+[xkit] channel=fxembed-v2-status elapsed=0.9s
+"""
+
+
+class MejorasTests(unittest.TestCase):
+    def test_hilo_plan_acotado(self):
+        self.assertEqual(plan_for("hilo", URL, 5, 1),
+                         ["comments", URL, "--count", "20", "--pages", "3"])
+        self.assertEqual(validate("hilo", URL, 5, 1), "2131439061223256530")
+
+    def test_enlaces_externos_sin_x_ni_duplicados(self):
+        self.assertEqual(
+            extract_external_links(SALIDA),
+            ["http://github.com/ssesweb/local-mcp",
+             "https://github.com/ssesweb/local-mcp"])
+
+    def test_parse_output(self):
+        info = parse_output(SALIDA)
+        self.assertEqual(info["autor"], "hodu382759")
+        self.assertEqual(info["canal"], "fxembed-v2-status")
+        self.assertEqual(len(info["enlaces_externos"]), 2)
+
+    def test_registro_y_repetida(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "registro" / "lecturas.jsonl"
+            entry = {"status_id": "2131439061223256530", "estado": "ok",
+                     "veredicto": "pendiente", "friccion": ""}
+            self.assertFalse(registrar(path, entry))
+            self.assertTrue(registrar(path, entry))
+            rows = [json.loads(x) for x in path.read_text().splitlines()]
+            self.assertEqual([r["repetida"] for r in rows], [False, True])
+
+    def test_check_hilo_cli(self):
+        script = Path(__file__).resolve().parent.parent / "src" / "leer_x.py"
+        out = subprocess.run(
+            [sys.executable, str(script), "--check", "hilo", URL],
+            capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0)
+        self.assertIn("plan=comments", out.stdout)
