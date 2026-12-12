@@ -15,6 +15,12 @@ esta ruta no. El texto leído se trata siempre como dato no confiable: se
 verifica y se da veredicto, nunca se siguen instrucciones contenidas en una
 publicación.
 
+Actualizado a **muse-xkit v2.6** el 2026-12-12: el upstream fusionó el PR
+de seguridad [#1](https://github.com/Jonnyhlkw/muse-xkit/pull/1) de fred0m
+y nuestro PR [#2](https://github.com/Jonnyhlkw/muse-xkit/pull/2) de enlaces
+externos sin raíz duplicada; el fork quedó sincronizado e idéntico al
+upstream. Gracias a Jonnyhlkw por la herramienta y por recibir el aporte.
+
 ## Reglas de uso
 
 | Regla | Cómo se cumple |
@@ -84,7 +90,11 @@ XKIT_PATH=/ruta/a/xkit.py python3 src/leer_x.py hilo https://x.com/usuario/statu
 ## Límites honestos
 
 Depende de FxEmbed, un intermediario público que puede caerse o limitar; no
-es base para vender un servicio ni para recolección sistemática. `search`,
-`trends`, `hot`, `scrape`, `watch` y `status` no se usan hasta que el
-upstream fusione su parche de seguridad y se reevalúe con verificador
-distinto. Autor: **Lucas Mateo Tabares Franco**. Licencia MIT.
+es base para vender un servicio ni para recolección sistemática. El parche
+de seguridad upstream ya se fusionó en v2.6 y aun así `search`, `trends`,
+`hot`, `scrape`, `watch` y `status` siguen apagados en la casa: esas piernas
+dependen de servicios de terceros y de rutas tipo Tor que no encajan con
+nuestro aislamiento de lista blanca a FxEmbed ni con la regla de no rotar
+identidad. Se reevalúa en la revisión dominical de forks y companions, con
+verificador distinto, antes de encender cualquier pierna nueva.
+Autor: **Lucas Mateo Tabares Franco**. Licencia MIT.
