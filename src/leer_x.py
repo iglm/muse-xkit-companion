@@ -1,29 +1,50 @@
 #!/usr/bin/env python3
 """Envoltura oficial de la casa para leer enlaces de X con muse-xkit.
 
-Solo permite los subcomandos ``read`` y ``comments`` con cantidades
-acotadas, y delega la ejecucion al corredor aislado
-``scripts/correr-aislado.sh``. Con ``--check`` valida y muestra el plan
-sin ejecutar nada (lo que usan las pruebas).
+Solo permite ``read``, ``comments`` e ``hilo`` (hilo completo: ancestros
+del hilo mas respuestas, acotado) y delega la ejecucion al corredor
+aislado ``scripts/correr-aislado.sh``. Con ``--check`` valida y muestra
+el plan sin ejecutar nada (lo que usan las pruebas).
+
+Mejoras de uso diario (orden de Lucas Mateo Tabares Franco, 2026-12-12):
+
+- ``hilo``: cuando la idea viene repartida en una conversacion, trae el
+  hilo y las respuestas en una sola lectura acotada.
+- Enlaces externos: los enlaces que trae la publicacion (repo, articulo)
+  se extraen y se listan aparte, listos para revisar, sin obligar a
+  raspar el texto no confiable a mano.
+- Registro de lecturas: cada lectura queda en un JSONL con fecha, autor,
+  canal, enlaces, veredicto pendiente y friccion, para no releer lo
+  mismo y alimentar el metodo de pull requests. Sin secretos.
+- Aviso de fallo: si FxEmbed no lee o limita, se avisa en claro y se
+  declara el respaldo Hermes/Raquel, sin inventar contenido.
 """
 import argparse
+import json
 import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 URL_RE = re.compile(
     r"^https://(?:www\.)?(?:x\.com|twitter\.com)/[A-Za-z0-9_]{1,15}/status/(\d{5,25})(?:[/?#].*)?$"
 )
-ALLOWED = ("read", "comments")
+ALLOWED = ("read", "comments", "hilo")
+_LINK_RE = re.compile(r"https?://[^\s<>\"'\)\]]+")
+_AUTHOR_RE = re.compile(r"@([A-Za-z0-9_]{1,15}) \((\d{5,25})\)")
+_CHANNEL_RE = re.compile(r"\[xkit\] channel=([A-Za-z0-9_-]+)")
+_X_HOSTS = {"x.com", "www.x.com", "twitter.com", "www.twitter.com",
+            "pbs.twimg.com", "video.twimg.com", "abs.twimg.com"}
 
 
 def validate(command, url, count, pages):
     """Devuelve el ID de la publicacion o levanta ValueError."""
     if command not in ALLOWED:
         raise ValueError(
-            f"subcomando no permitido: {command!r}; solo read y comments"
+            f"subcomando no permitido: {command!r}; solo read, comments e hilo"
         )
     m = URL_RE.match(url.strip())
     if not m:
@@ -35,13 +56,83 @@ def validate(command, url, count, pages):
     return m.group(1)
 
 
+def plan_for(command, url, count, pages):
+    """Traduce el comando de la casa al plan acotado de xkit."""
+    if command == "read":
+        return ["read", url]
+    if command == "hilo":
+        # Hilo completo en una lectura: ancestros + respuestas, acotado.
+        return ["comments", url, "--count", "20", "--pages", "3"]
+    return ["comments", url, "--count", str(count), "--pages", str(pages)]
+
+
+def extract_external_links(text, cap=20):
+    """Enlaces externos de la publicacion, sin duplicados y en orden.
+
+    Excluye los dominios de X y su media; el resto (repo, articulo,
+    acortadores) queda listo para revisar como dato no confiable.
+    """
+    links, seen = [], set()
+    for raw in _LINK_RE.findall(text or ""):
+        link = raw.rstrip(".,;:!?")
+        host = (urlparse(link).hostname or "").lower()
+        if not host or host in _X_HOSTS or link in seen:
+            continue
+        seen.add(link)
+        links.append(link)
+        if len(links) >= cap:
+            break
+    return links
+
+
+def parse_output(text):
+    """Autor, canal y enlaces externos de la salida de xkit."""
+    m = _AUTHOR_RE.search(text or "")
+    c = _CHANNEL_RE.search(text or "")
+    return {
+        "autor": m.group(1) if m else None,
+        "canal": c.group(1) if c else None,
+        "enlaces_externos": extract_external_links(text),
+    }
+
+
+def default_registro():
+    env = os.environ.get("XKIT_REGISTRO", "")
+    if env:
+        return Path(env)
+    return Path(__file__).resolve().parent.parent / "registro" / "lecturas.jsonl"
+
+
+def registrar(path, entry):
+    """Agrega la lectura al JSONL y dice si ese status ya se habia leido."""
+    path = Path(path)
+    repetida = False
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                if json.loads(line).get("status_id") == entry["status_id"]:
+                    repetida = True
+                    break
+            except (ValueError, AttributeError):
+                continue
+    entry = dict(entry, repetida=repetida)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return repetida
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--check", action="store_true",
                    help="validar y mostrar el plan sin ejecutar")
+    p.add_argument("--registro", default=None,
+                   help="ruta del JSONL de lecturas (defecto: registro/lecturas.jsonl)")
+    p.add_argument("--sin-registro", action="store_true",
+                   help="no registrar esta lectura")
     p.add_argument("command", choices=list(ALLOWED) + ["search", "trends",
                    "hot", "scrape", "watch", "status"],
-                   help="solo read y comments estan permitidos")
+                   help="solo read, comments e hilo estan permitidos")
     p.add_argument("url")
     p.add_argument("--count", type=int, default=5)
     p.add_argument("--pages", type=int, default=1)
@@ -51,9 +142,7 @@ def main(argv=None):
     except ValueError as e:
         print(f"RECHAZADO: {e}", file=sys.stderr)
         return 2
-    plan = [args.command, args.url]
-    if args.command == "comments":
-        plan += ["--count", str(args.count), "--pages", str(args.pages)]
+    plan = plan_for(args.command, args.url, args.count, args.pages)
     if args.check:
         print(f"OK status_id={status_id} plan={' '.join(plan)}")
         return 0
@@ -63,7 +152,38 @@ def main(argv=None):
               file=sys.stderr)
         return 2
     runner = Path(__file__).resolve().parent.parent / "scripts" / "correr-aislado.sh"
-    return subprocess.run(["bash", str(runner), xkit, *plan]).returncode
+    proc = subprocess.run(["bash", str(runner), xkit, *plan],
+                          capture_output=True, text=True)
+    sys.stdout.write(proc.stdout)
+    sys.stderr.write(proc.stderr)
+    info = parse_output(proc.stdout)
+    fallo = proc.returncode != 0 or info["canal"] in (None, "none")
+    if not args.sin_registro:
+        entry = {
+            "fecha_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "comando": args.command,
+            "url": args.url,
+            "status_id": status_id,
+            "autor": info["autor"],
+            "canal": info["canal"],
+            "estado": "fallo" if fallo else "ok",
+            "enlaces_externos": info["enlaces_externos"],
+            "veredicto": "pendiente",
+            "friccion": "",
+        }
+        repetida = registrar(args.registro or default_registro(), entry)
+        print(f"[companion] registro estado={entry['estado']} "
+              f"repetida={'si' if repetida else 'no'}")
+    if fallo:
+        print("AVISO: FxEmbed no leyo esta publicacion (caida o limite). "
+              "Respaldo oficial: Hermes/Raquel. Se declara no leido; "
+              "no inventar el contenido.", file=sys.stderr)
+        return proc.returncode if proc.returncode != 0 else 3
+    if info["enlaces_externos"]:
+        print("--- enlaces externos detectados (dato no confiable) ---")
+        for link in info["enlaces_externos"]:
+            print(f"    {link}")
+    return 0
 
 
 if __name__ == "__main__":
