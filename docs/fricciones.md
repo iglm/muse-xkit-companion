@@ -5,6 +5,8 @@
 | 2026-12-12 | Uso real `hilo`/`comments` sobre el enlace de LocalMCP | La raíz se imprime dos veces verbatim (`--- thread (1 of 1) ---` y `### ROOT POST` con el mismo id) y el enlace externo queda enterrado en el texto no confiable | Corrida aislada del companion: raíz duplicada y `http://github.com/ssesweb/local-mcp` solo dentro de `<untrusted_post>` | PR upstream [#2](https://github.com/Jonnyhlkw/muse-xkit/pull/2) abierto: enlaces `[link]` en `read` y no reimprimir la raíz si el hilo ya la trae; verificador distinto rechazó la primera versión (IPv6, hilo truncado), corregido con pruebas |
 | 2026-12-12 | Piloto aislado, 5 enlaces reales de Lucas | Ninguna fricción en `read`/`comments`: 5/5 en ~0,7–1,0 s, comentarios correctos | Informe del piloto en la casa; aislamiento probado en negativo (403 a todo host distinto de `api.fxtwitter.com`) | Sin PR: no hay fricción propia reproducida y el PR de seguridad upstream #1 ya cubre SSRF/prompt/estado |
 
+| 2026-12-12 | Revisión de issues/PR abiertos upstream (muse-xkit #1, local-mcp #14, humanizer) | El PR de seguridad upstream #1 (SSRF, inyección, estado) toca piernas de búsqueda que la casa no usa, pero tres ideas sí aplican al companion: host público, separadores que forjan líneas y escritura de estado segura | Lectura del PR #1 abierto (fred0m) sin duplicarlo; el companion listaba enlaces internos y imprimía la salida sin sanear | Aplicado en el companion con pruebas: enlaces internos fuera de la lista, salida saneada y registro anti-symlink 0600. Búsqueda/Tor/Nitter siguen apagados; no se abre PR nuevo porque #1 y #2 ya están abiertos |
+
 ## Observaciones de diseño (no son fricciones de uso todavía)
 
 - Nitter y SearXNG no tienen interruptor completo de apagado y las piernas
