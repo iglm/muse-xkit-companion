@@ -20,6 +20,7 @@ Mejoras de uso diario (orden de Lucas Mateo Tabares Franco, 2026-12-12):
   declara el respaldo Hermes/Raquel, sin inventar contenido.
 """
 import argparse
+import ipaddress
 import json
 import os
 import re
@@ -38,6 +39,35 @@ _AUTHOR_RE = re.compile(r"@([A-Za-z0-9_]{1,15}) \((\d{5,25})\)")
 _CHANNEL_RE = re.compile(r"\[xkit\] channel=([A-Za-z0-9_-]+)")
 _X_HOSTS = {"x.com", "www.x.com", "twitter.com", "www.twitter.com",
             "pbs.twimg.com", "video.twimg.com", "abs.twimg.com"}
+# Separadores Unicode que muchos lectores muestran como salto de linea:
+# dentro del texto no confiable podrian forjar lineas del companion.
+_SEPARADORES = dict.fromkeys(map(ord, "\u0085\u2028\u2029"), " ")
+_CONTROLES_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def sanitizar_salida(text):
+    """Quita controles y separadores que forjan lineas; conserva \n y \t."""
+    return _CONTROLES_RE.sub("", (text or "").translate(_SEPARADORES))
+
+
+def _host_publico(host):
+    """False para loopback, LAN, link-local y nombres internos.
+
+    Idea tomada de la revision de seguridad upstream (PR #1 de
+    Jonnyhlkw/muse-xkit), reimplementada para la lista de enlaces: un
+    enlace a la red interna nunca se presenta como listo para revisar.
+    """
+    host = (host or "").lower().rstrip(".")
+    if not host or "." not in host or host == "localhost":
+        return False
+    if host.endswith((".local", ".lan", ".internal")):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return not (ip.is_private or ip.is_loopback or ip.is_link_local
+                or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
 
 
 def validate(command, url, count, pages):
@@ -79,7 +109,7 @@ def extract_external_links(text, cap=20):
             host = (urlparse(link).hostname or "").lower()
         except ValueError:
             continue  # literal mal formado (p. ej. IPv6 truncado) en el texto
-        if not host or host in _X_HOSTS or link in seen:
+        if not host or host in _X_HOSTS or not _host_publico(host) or link in seen:
             continue
         seen.add(link)
         links.append(link)
@@ -110,6 +140,8 @@ def default_registro():
 def registrar(path, entry):
     """Agrega la lectura al JSONL y dice si ese status ya se habia leido."""
     path = Path(path)
+    if path.is_symlink():
+        raise ValueError(f"registro es un enlace simbolico, no se escribe: {path}")
     repetida = False
     if path.is_file():
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -121,7 +153,11 @@ def registrar(path, entry):
                 continue
     entry = dict(entry, repetida=repetida)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(path, flags, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return repetida
 
@@ -158,9 +194,10 @@ def main(argv=None):
     runner = Path(__file__).resolve().parent.parent / "scripts" / "correr-aislado.sh"
     proc = subprocess.run(["bash", str(runner), xkit, *plan],
                           capture_output=True, text=True)
-    sys.stdout.write(proc.stdout)
-    sys.stderr.write(proc.stderr)
-    info = parse_output(proc.stdout)
+    salida = sanitizar_salida(proc.stdout)
+    sys.stdout.write(salida)
+    sys.stderr.write(sanitizar_salida(proc.stderr))
+    info = parse_output(salida)
     fallo = proc.returncode != 0 or info["canal"] in (None, "none")
     if not args.sin_registro:
         entry = {
@@ -175,9 +212,13 @@ def main(argv=None):
             "veredicto": "pendiente",
             "friccion": "",
         }
-        repetida = registrar(args.registro or default_registro(), entry)
-        print(f"[companion] registro estado={entry['estado']} "
-              f"repetida={'si' if repetida else 'no'}")
+        try:
+            repetida = registrar(args.registro or default_registro(), entry)
+            print(f"[companion] registro estado={entry['estado']} "
+                  f"repetida={'si' if repetida else 'no'}")
+        except (OSError, ValueError) as e:
+            print(f"AVISO: no se pudo registrar la lectura: {e}",
+                  file=sys.stderr)
     if fallo:
         print("AVISO: FxEmbed no leyo esta publicacion (caida o limite). "
               "Respaldo oficial: Hermes/Raquel. Se declara no leido; "
