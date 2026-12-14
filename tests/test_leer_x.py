@@ -16,6 +16,14 @@ class ValidateTests(unittest.TestCase):
     def test_comments_ok(self):
         self.assertEqual(validate("comments", URL, 20, 3), "2131439061223256530")
 
+    def test_new_upstream_commands_rejected(self):
+        # muse-xkit v2.7-v2.9 agrego thread/media/search-users y MCP;
+        # la casa sigue solo read/comments/hilo, sin search ni perfiles.
+        for cmd in ("thread", "media", "search-users", "user",
+                    "followers", "following", "batch", "status"):
+            with self.assertRaises(ValueError):
+                validate(cmd, URL, 5, 1)
+
     def test_search_rejected(self):
         with self.assertRaises(ValueError):
             validate("search", URL, 5, 1)
