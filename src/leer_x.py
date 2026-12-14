@@ -225,7 +225,8 @@ def main(argv=None):
     p.add_argument("--sin-registro", action="store_true",
                    help="no registrar esta lectura")
     p.add_argument("command", choices=list(ALLOWED) + ["search", "trends",
-                   "hot", "scrape", "watch", "status"],
+                   "hot", "scrape", "watch", "status", "thread", "media",
+                   "search-users", "user", "followers", "following", "batch"],
                    help="solo read, comments e hilo estan permitidos")
     p.add_argument("url")
     p.add_argument("--count", type=int, default=5)
