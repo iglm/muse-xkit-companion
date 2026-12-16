@@ -1,3 +1,5 @@
+**Español** | [English](README.en.md)
+
 # muse-xkit-companion
 
 ![muse-xkit-companion](assets/hero.svg)
